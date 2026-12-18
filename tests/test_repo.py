@@ -39,7 +39,8 @@ class Repo(unittest.TestCase):
         self.assertEqual(found, sorted(SKILLS))
 
     def test_root_matches_the_reel(self):
-        root = sorted(d for d in os.listdir(ROOT) if not d.startswith(".git"))
+        # trader/ is the tools' own state (git ignores it), made when you run them or the app here
+        root = sorted(d for d in os.listdir(ROOT) if not d.startswith(".git") and d != "trader")
         self.assertEqual(root, sorted([".claude-plugin", "CLAUDE.md", "LICENSE", "README.md", "app", "tests"] + SKILLS))
 
     def test_frontmatter_name_and_description(self):
