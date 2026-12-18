@@ -187,6 +187,10 @@ never places an order: the broker screen only shows the ticket.
    your budget and max loss per trade under **Settings** first.
 7. **Stop the app** with Ctrl+C in the terminal window.
 
+**On a Mac, no typing:** open the `app` folder and double-click
+`Start Day Trader.command`. The first time, macOS may say it is from an
+unidentified developer: right-click it, choose **Open**, then **Open** again.
+
 Live mode saves its files in a `trader/` folder where you started the app
 (`--dir` picks another folder). The demo uses a throwaway folder. Paper
 trading, no shorting, no margin and no options cannot be switched off from
