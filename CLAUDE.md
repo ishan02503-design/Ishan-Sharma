@@ -7,6 +7,7 @@ free public data (Yahoo Finance charts, Nasdaq Trader, SEC EDGAR, House Clerk).
 ## Build, run, test
 
 - No build, no dependencies, nothing to pip install. Python 3.8+.
+- Run the app: `python3 app/app.py` (opens http://127.0.0.1:8765).
 - Run a tool: `python3 trader-exit/exit.py plan --help` (each tool's docstring
   lists its commands, flags and exit codes).
 - Test: `python3 -m unittest discover -s tests -v`. Offline, on fixtures in
@@ -21,6 +22,7 @@ free public data (Yahoo Finance charts, Nasdaq Trader, SEC EDGAR, House Clerk).
 trader-<name>/SKILL.md     frontmatter name: trader-<name>, long description with trigger phrases
 trader-<name>/<tool>.py    one stdlib script per skill; usage in the module docstring
 trader-<name>/*.example.json
+app/app.py, index.html     local browser app over the tools (demo on fixtures, live)
 tests/test_<name>.py       loads scripts via tests/_load.py (folder names have hyphens)
 tests/test_repo.py         repo-shape rules (see below)
 .claude-plugin/            plugin.json + marketplace.json; "skills": "./"
