@@ -155,9 +155,14 @@ real XBRL facts. They reproduce every number in the example above.
 ## The app: click instead of type
 
 Prefer buttons to a terminal? The pack comes with a small app that runs in
-your web browser, on your own computer. It walks one trade from the scan to
-the ticket, one screen per step, and shows you what each tool printed. It
-never places an order: the broker screen only shows the ticket.
+your web browser, on your own computer. It opens on a dashboard: whether the
+market is open, the S&P 500, Nasdaq, Dow and Russell, your positions with
+profit and loss, today's plan and order, the alerts that rang, and a
+candlestick chart with your entry, stop and target drawn on it (or
+TradingView's own chart, in Live mode). It refreshes every minute while the
+market is open. Then it walks one trade from the scan to the ticket, one
+screen per step, and shows you what each tool printed. It never places an
+order: the broker screen only shows the ticket.
 
 **First time, step by step:**
 
@@ -179,7 +184,7 @@ never places an order: the broker screen only shows the ticket.
 
    Your browser opens at http://127.0.0.1:8765. If it does not, paste that
    address into it yourself.
-5. **Click "Start with step 1".** You begin in **Demo** mode: the Tesla trade
+5. **Open Guide, then click "Start with step 1".** You begin in **Demo** mode: the Tesla trade
    above, from saved data. It works on any day, with no internet, and gives
    the same numbers as the example. Click each step's button, then **Next**.
 6. **Switch to Live** at the top when you want today's data. Scans only find

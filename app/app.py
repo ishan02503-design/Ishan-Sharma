@@ -1,6 +1,9 @@
 """Point-and-click app for the Day Trader skill. Standard library only.
 
-It opens a page in your web browser with one screen per step of a trade
+It opens a page in your web browser. The first screen is a dashboard: the
+market clock, the big index funds, your positions with profit and loss, your
+plan, alerts that rang, and a candlestick chart (or TradingView's chart, live).
+Then one screen per step of a trade
 (scanner, news, entry, exit, time machine, budget, risk, broker, alerts) plus
 the analyst, the Pelosi tracker and your settings. Each button runs the same
 Python tool you would run by hand, and the page shows that command and what
@@ -31,6 +34,8 @@ Stop it with Ctrl+C in the window where it runs.
 
 import argparse
 import atexit
+import datetime
+import importlib.util
 import json
 import os
 import re
@@ -316,6 +321,94 @@ ACTIONS = {
 }
 
 
+
+# ---------------------------------------------------------------- dashboard
+# The dashboard reads quotes and bars with the tools' own fetch code (alerts.py
+# and entry.py), so it keeps their Yahoo host fallback and 429 back-off.
+
+INDEXES = [("SPY", "S&P 500"), ("QQQ", "Nasdaq 100"), ("DIA", "Dow"), ("IWM", "Russell 2000")]
+DEMO_DASH_NOW = "2026-10-19 10:55"   # the saved TSLA bars and quote end here
+DEMO_WATCH = ["TSLA", "AAPL", "GOOGL", "KO", "AXP", "BAC"]   # the saved quotes
+_TOOLS = {}
+
+
+def tool(folder, name):
+    """Import a tool as a module (the folder names have hyphens)."""
+    key = folder + "/" + name
+    if key not in _TOOLS:
+        spec = importlib.util.spec_from_file_location("app_" + name, os.path.join(ROOT, folder, name + ".py"))
+        mod = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(mod)
+        _TOOLS[key] = mod
+    return _TOOLS[key]
+
+
+def positions(pf, quotes):
+    """trader/portfolio.json rows with the average cost, the last price and the P&L."""
+    rows, value, cost_all = [], 0.0, 0.0
+    for p in (pf or {}).get("positions", []):
+        sym = str(p.get("ticker") or p.get("symbol") or "").upper()
+        try:
+            shares = float(p.get("shares", p.get("qty")) or 0)
+        except (TypeError, ValueError):
+            continue
+        if not sym or shares <= 0:
+            continue
+        lots = p.get("lots") or []
+        cost = sum(float(l.get("cost") or 0) for l in lots) if lots else None
+        avg = round(cost / shares, 4) if cost else None
+        q = quotes.get(sym) or {}
+        last = q.get("price")
+        row = {"symbol": sym, "shares": shares, "avg_cost": avg, "last": last,
+               "prev_close": q.get("prev_close"), "value": None, "pnl": None, "pnl_pct": None, "day_pct": None}
+        if last is not None:
+            row["value"] = round(shares * last, 2)
+            value += row["value"]
+            if q.get("prev_close"):
+                row["day_pct"] = round((last / q["prev_close"] - 1) * 100, 2)
+            if cost:
+                row["pnl"] = round(shares * last - cost, 2)
+                row["pnl_pct"] = round((shares * last / cost - 1) * 100, 2)
+                cost_all += cost
+        rows.append(row)
+    cash = (pf or {}).get("cash")
+    total = {"value": round(value, 2), "cash": cash,
+             "equity": round(value + float(cash), 2) if cash is not None else None,
+             "pnl": round(sum(r["pnl"] or 0 for r in rows), 2)}
+    return rows, total
+
+
+def quote_list(quotes, symbols, names=None):
+    out = []
+    for sym in symbols:
+        q = quotes.get(sym)
+        if not q:
+            continue
+        chg = round((q["price"] / q["prev_close"] - 1) * 100, 2) if q.get("prev_close") else None
+        out.append({"symbol": sym, "name": (names or {}).get(sym, ""), "price": q["price"],
+                    "prev_close": q.get("prev_close"), "change_pct": chg, "time": q.get("time")})
+    return out
+
+
+def bars_for(symbol, span, demo):
+    """Candles for the chart: {"bars": [{t, o, h, l, c, v}], "interval", "note"}."""
+    entry = tool("trader-entry", "entry")
+    if demo:
+        if symbol != "TSLA" or span != "day":
+            raise Refused("The demo has saved candles for TSLA today only. Switch to Live for more.")
+        ch = entry.get_chart("TSLA", "5m", offline=DEMO["tsla5m"])
+        return {"bars": ch["bars"], "interval": "5m", "prev_close": ch["prev_close"]}
+    if span == "day":
+        ch = entry.parse_chart(entry.yahoo_get(entry.chart_path(symbol, "5d", "5m")), symbol)
+        bars = ch["bars"]
+        if bars:   # keep the last session only, on the 5-minute grid
+            last_day = entry.to_eastern(entry.utc_of(bars[-1]["t"])).date()
+            bars = [b for b in bars if entry.to_eastern(entry.utc_of(b["t"])).date() == last_day and b["t"] % 300 == 0]
+        return {"bars": bars, "interval": "5m", "prev_close": ch["prev_close"]}
+    ch = entry.parse_chart(entry.yahoo_get(entry.chart_path(symbol, "6mo", "1d")), symbol)
+    return {"bars": ch["bars"], "interval": "1d", "prev_close": None}
+
+
 # ---------------------------------------------------------------- the app
 
 class App(object):
@@ -400,6 +493,65 @@ class App(object):
             fh.write("\n")
         return self.settings(mode)
 
+    def dashboard(self, mode):
+        """Everything the first screen shows, in one call."""
+        demo = mode == "demo"
+        cwd = self.folder(mode)
+        alerts = tool("trader-alerts", "alerts")
+        now = alerts.parse_now(DEMO_DASH_NOW if demo else None)
+        clock = alerts.market_status(now)
+        T = lambda name: read_json(os.path.join(cwd, "trader", name))
+        pf, plan, watch = T("portfolio.json"), T("plan.json"), T("watchlist.json")
+        held = [str(p.get("ticker") or p.get("symbol") or "").upper() for p in (pf or {}).get("positions", [])]
+        mine = [x for x in held + ([str(plan["symbol"]).upper()] if plan and plan.get("symbol") else []) if x]
+        hits = [str(h.get("symbol", "")).upper() for h in (watch or {}).get("hits", []) if isinstance(h, dict)]
+        errors = []
+        if demo:
+            idx = []
+            wanted = unique(mine + DEMO_WATCH)
+            quotes, errs = alerts.get_quotes(wanted, offline=DEMO["alerts"])
+            errors += [e for e in errs if "no offline quote file" not in e]
+        else:
+            wanted = unique([i[0] for i in INDEXES] + mine + hits[:6])
+            quotes, errs = alerts.get_quotes(wanted, pause=0.2)
+            errors += errs
+            idx = quote_list(quotes, [i[0] for i in INDEXES], dict(INDEXES))
+        rows, total = positions(pf, quotes)
+        watch_syms = unique(mine + (DEMO_WATCH if demo else hits[:6]))
+        rang = None
+        if T("alerts.json"):
+            r = self.run(mode, "alerts_check", {})
+            rang = r["out"]
+        orders = T("orders.json")
+        return {"mode": mode, "clock": clock, "indexes": idx, "watch": quote_list(quotes, watch_syms),
+                "positions": rows, "total": total, "has_portfolio": pf is not None,
+                "plan": plan, "orders": (orders or {}).get("orders", []), "alerts": rang,
+                "chart_symbol": (mine or watch_syms or ["SPY"])[0], "errors": errors,
+                "files": files(cwd)}
+
+    def bars(self, mode, symbol, span):
+        sym = ticker(symbol)
+        if span not in ("day", "6mo"):
+            raise Refused("span: day or 6mo")
+        try:
+            out = bars_for(sym, span, mode == "demo")
+        except Exception as e:  # the tools' own errors say what went wrong in one line
+            if isinstance(e, Refused):
+                raise
+            raise Refused(str(e))
+        plan = read_json(os.path.join(self.folder(mode), "trader", "plan.json")) or {}
+        out["symbol"] = sym
+        out["plan"] = plan if str(plan.get("symbol", "")).upper() == sym and span == "day" else None
+        return out
+
+    def demo_fill(self):
+        """Demo only: pretend the reel's order filled, so the positions panel has a row."""
+        r = subprocess.run([sys.executable, os.path.join(ROOT, SCRIPTS["broker"]), "fill", "--symbol", "TSLA",
+                            "--side", "buy", "--qty", "8", "--price", "364.18", "--now", DEMO_NOW],
+                           cwd=self.demo_dir, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+        return {"code": r.returncode, "out": r.stdout.decode("utf-8", "replace"),
+                "err": r.stderr.decode("utf-8", "replace")}
+
     def status(self, mode):
         cwd = self.folder(mode)
         return {"mode": mode, "folder": cwd, "files": files(cwd),
@@ -411,6 +563,15 @@ def ensure_config(folder):
     if not os.path.exists(path):
         os.makedirs(os.path.dirname(path), exist_ok=True)
         shutil.copyfile(EXAMPLE_CONFIG, path)
+
+
+def unique(items):
+    seen, out = set(), []
+    for x in items:
+        if x and x not in seen:
+            seen.add(x)
+            out.append(x)
+    return out
 
 
 def read_json(path):
@@ -459,8 +620,10 @@ class Handler(BaseHTTPRequestHandler):
         self.send_header("Cache-Control", "no-store")
         self.send_header("X-Content-Type-Options", "nosniff")
         self.send_header("Content-Security-Policy",
-                         "default-src 'none'; script-src 'self' 'unsafe-inline'; style-src 'unsafe-inline'; "
-                         "connect-src 'self'; frame-ancestors 'none'")
+                         "default-src 'none'; script-src 'self' 'unsafe-inline' https://s3.tradingview.com; "
+                         "style-src 'unsafe-inline'; img-src 'self' data:; connect-src 'self'; "
+                         "frame-src https://*.tradingview.com https://www.tradingview-widget.com; "
+                         "frame-ancestors 'none'")
         self.end_headers()
         self.wfile.write(body)
 
@@ -492,6 +655,12 @@ class Handler(BaseHTTPRequestHandler):
                 return self.send(200, self.app.settings(mode))
             if self.path == "/api/settings/save":
                 return self.send(200, self.app.save_settings(mode, req.get("settings")))
+            if self.path == "/api/dashboard":
+                return self.send(200, self.app.dashboard(mode))
+            if self.path == "/api/bars":
+                return self.send(200, self.app.bars(mode, req.get("symbol"), req.get("span", "day")))
+            if self.path == "/api/demo/fill":
+                return self.send(200, self.app.demo_fill())
             if self.path == "/api/demo/reset":
                 self.app.reset_demo()
                 return self.send(200, self.app.status("demo"))

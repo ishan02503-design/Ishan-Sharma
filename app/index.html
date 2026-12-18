@@ -26,7 +26,7 @@
   nav a.on { background:var(--bg); border-left:3px solid var(--accent); padding-left:15px; font-weight:600; }
   nav .num { width:22px; height:22px; border-radius:50%; border:1px solid var(--line); display:inline-flex; align-items:center; justify-content:center; font-size:12px; color:var(--muted); flex:none; }
   nav a.done .num { background:var(--good); border-color:var(--good); color:#fff; }
-  main { padding:24px 28px; max-width:980px; }
+  main { padding:24px 28px; max-width:1180px; }
   main h2 { margin:0 0 4px; font-size:22px; }
   .lead { color:var(--muted); margin:0 0 16px; }
   .card { background:var(--card); border:1px solid var(--line); border-radius:10px; padding:16px 18px; margin-bottom:16px; }
@@ -51,6 +51,33 @@
   .plan { display:flex; flex-wrap:wrap; gap:6px 18px; font-size:13px; color:var(--muted); }
   .plan b { color:var(--ink); }
   ol.steps li { margin-bottom:6px; }
+
+  .grid { display:grid; grid-template-columns:repeat(auto-fit, minmax(200px, 1fr)); gap:12px; margin-bottom:16px; }
+  .tile { background:var(--card); border:1px solid var(--line); border-radius:10px; padding:12px 14px; }
+  .tile .k { font-size:12px; color:var(--muted); }
+  .tile .v { font-size:22px; font-weight:650; font-variant-numeric:tabular-nums; }
+  .tile .s { font-size:13px; font-variant-numeric:tabular-nums; }
+  .up { color:var(--good); } .down { color:var(--bad); }
+  .pill { display:inline-block; padding:2px 8px; border-radius:999px; font-size:12px; font-weight:650; color:#fff; }
+  .pill.open { background:var(--good); } .pill.closed { background:var(--muted); }
+  table { width:100%; border-collapse:collapse; font-variant-numeric:tabular-nums; font-size:14px; }
+  th, td { text-align:right; padding:7px 8px; border-bottom:1px solid var(--line); }
+  th:first-child, td:first-child { text-align:left; }
+  th { font-size:12px; color:var(--muted); font-weight:600; }
+  tr.click { cursor:pointer; } tr.click:hover td { background:var(--bg); }
+  .chartbar { display:flex; flex-wrap:wrap; gap:8px; align-items:center; margin-bottom:10px; }
+  .chartbar input { font:inherit; width:90px; padding:6px 8px; border:1px solid var(--line); border-radius:6px; background:var(--bg); color:var(--ink); text-transform:uppercase; }
+  .seg button { font:inherit; font-size:13px; padding:6px 10px; border:1px solid var(--line); background:var(--bg); color:var(--ink); cursor:pointer; }
+  .seg button:first-child { border-radius:6px 0 0 6px; } .seg button:last-child { border-radius:0 6px 6px 0; }
+  .seg button.on { background:var(--accent); color:#fff; border-color:var(--accent); }
+  #chartbox { position:relative; height:440px; }
+  #chartbox canvas { width:100%; height:100%; display:block; }
+  .readout { position:absolute; left:8px; top:6px; font:12px ui-monospace, Menlo, Consolas, monospace; color:var(--muted); pointer-events:none; }
+  .legend { display:flex; gap:14px; flex-wrap:wrap; font-size:12px; color:var(--muted); margin-top:6px; }
+  .legend i { display:inline-block; width:14px; height:3px; vertical-align:middle; margin-right:5px; }
+  .two { display:grid; grid-template-columns:1fr 1fr; gap:16px; }
+  @media (max-width: 1000px) { .two { grid-template-columns:1fr; } }
+  h3 { margin:0 0 10px; font-size:15px; }
   @media (max-width: 760px) { .wrap { grid-template-columns:1fr; } nav { border-right:0; border-bottom:1px solid var(--line); } }
 </style>
 </head>
@@ -71,11 +98,13 @@
 <script>
 "use strict";
 var TOKEN = "__APP_TOKEN__";
-var state = { mode: localStorage.getItem("trader-mode") || "demo", screen: "home", done: {} };
+var state = { mode: localStorage.getItem("trader-mode") || "demo", screen: "dashboard", done: {} };
+var dashTimer = null;
 
 // One screen per step. Each button names a server action; the server decides the exact command.
 var SCREENS = [
-  { id: "home", group: "Start", title: "Start here", home: true },
+  { id: "dashboard", group: "Start", title: "Dashboard", dash: true },
+  { id: "home", group: "Start", title: "Guide", home: true },
   { id: "scanner", group: "One trade, step by step", n: 1, title: "Scan charts",
     lead: "Find stocks breaking out of their first 15 minutes of trading (the opening range).",
     fields: [{ name: "at", label: "Scan up to (New York time)", type: "text", ph: "10:15", help: "Leave empty for now. Live only: the demo is pinned at 10:15 AM." }],
@@ -159,7 +188,7 @@ function api(path, body) {
 }
 
 function setMode(m) {
-  state.mode = m; state.done = {};
+  state.mode = m; state.done = {}; chart.symbol = null;
   localStorage.setItem("trader-mode", m);
   document.getElementById("mode-demo").className = m === "demo" ? "on" : "";
   document.getElementById("mode-live").className = m === "live" ? "on" : "";
@@ -235,6 +264,8 @@ function render() {
   var s = SCREENS.filter(function (x) { return x.id === state.screen; })[0];
   var main = document.getElementById("main");
   main.textContent = "";
+  if (dashTimer) { clearInterval(dashTimer); dashTimer = null; }
+  if (s.dash) return renderDashboard(main);
   if (s.home) return renderHome(main);
   if (s.settings) return renderSettings(main);
   main.appendChild(el("h2", { text: (s.n ? s.n + ". " : "") + s.title }));
@@ -288,7 +319,7 @@ function runAction(s, b, fields, btn, out) {
 }
 
 function renderHome(main) {
-  main.appendChild(el("h2", { text: "Start here" }));
+  main.appendChild(el("h2", { text: "Guide" }));
   main.appendChild(el("p", { cls: "lead", text: "Walk one day trade from the scan to the ticket, one screen at a time. Each button runs one of the skill's tools and shows you what it printed." }));
   var c = el("div", { cls: "card" });
   c.appendChild(el("p", {}, [el("b", { text: "Demo" }), " replays the reel's real Tesla trade from Monday October 19 2026, with saved data. It works any day, with no internet. Start here."]));
@@ -350,6 +381,221 @@ function renderSettings(main) {
       ", options " + (lk.allow_options ? "on" : "off") + ", stop required " + (lk.require_stop ? "yes" : "no") +
       ". Edit trader/config.json by hand if you really mean to change them." }));
   }).catch(function (e) { c.appendChild(el("p", { cls: "msg bad", text: e.message })); });
+}
+
+// ---------------------------------------------------------------- dashboard
+
+function fmt(x, d) { return x === null || x === undefined ? "-" : Number(x).toLocaleString("en-US", { minimumFractionDigits: d === undefined ? 2 : d, maximumFractionDigits: d === undefined ? 2 : d }); }
+function money(x) { return x === null || x === undefined ? "-" : (x < 0 ? "-$" : "$") + fmt(Math.abs(x)); }
+function signed(x, suffix) { if (x === null || x === undefined) return el("span", { text: "-" }); return el("span", { cls: x > 0 ? "up" : x < 0 ? "down" : "", text: (x > 0 ? "+" : "") + fmt(x) + (suffix || "") }); }
+function signedMoney(x) { if (x === null || x === undefined) return el("span", { text: "-" }); return el("span", { cls: x > 0 ? "up" : x < 0 ? "down" : "", text: (x > 0 ? "+" : "") + money(x) }); }
+
+var chart = { symbol: null, span: "day", view: "candles" };
+
+function renderDashboard(main) {
+  var head = el("div", { cls: "chartbar" }, [el("h2", { text: "Dashboard", style: "margin:0 12px 0 0" })]);
+  var refresh = el("button", { cls: "alt", type: "button", text: "Refresh" });
+  var when = el("span", { cls: "note" });
+  head.appendChild(refresh); head.appendChild(when);
+  main.appendChild(head);
+  var body = el("div", {}, [el("p", { cls: "msg", text: "Loading the market..." })]);
+  main.appendChild(body);
+  function load() {
+    refresh.disabled = true;
+    api("/api/dashboard").then(function (d) {
+      body.textContent = "";
+      drawDashboard(body, d);
+      when.textContent = "Updated " + new Date().toLocaleTimeString() + (state.mode === "live" && d.clock.open ? ", refreshes every minute" : "");
+      if (state.mode === "live" && d.clock.open && !dashTimer) dashTimer = setInterval(function () { if (state.screen === "dashboard") load(); }, 60000);
+    }).catch(function (e) {
+      body.textContent = "";
+      body.appendChild(el("p", { cls: "msg bad", text: e.message }));
+    }).then(function () { refresh.disabled = false; });
+  }
+  refresh.addEventListener("click", load);
+  load();
+}
+
+function tile(k, v, s) { return el("div", { cls: "tile" }, [el("div", { cls: "k", text: k }), v, s ? el("div", { cls: "s" }, [s]) : null]); }
+
+function drawDashboard(body, d) {
+  var c = d.clock;
+  var top = el("div", { cls: "grid" });
+  top.appendChild(tile(state.mode === "demo" ? "Market (demo clock)" : "Market, New York time",
+    el("div", { cls: "v" }, [el("span", { cls: "pill " + (c.open ? "open" : "closed"), text: c.open ? "OPEN" : "CLOSED" }), " ", el("span", { text: c.now_new_york.slice(11), style: "font-size:18px" })]),
+    el("span", { text: c.weekday + " " + c.date + ". " + (c.open ? "Closes " + c.closes + (c.early_close ? " (early close)" : "") : "Next open " + (c.next_open || "-")) })));
+  var t = d.total;
+  top.appendChild(tile("Account (paper)", el("div", { cls: "v", text: d.has_portfolio ? money(t.equity) : "-" }),
+    d.has_portfolio ? el("span", {}, ["Cash " + money(t.cash) + ", open P&L ", signedMoney(t.pnl)]) : el("span", { text: "No positions recorded yet" })));
+  if (d.indexes.length) d.indexes.forEach(function (q) {
+    top.appendChild(tile(q.name + " (" + q.symbol + ")", el("div", { cls: "v", text: fmt(q.price) }), signed(q.change_pct, "% today")));
+  });
+  else if (state.mode === "demo") top.appendChild(tile("Indexes", el("div", { cls: "v", text: "Live only" }), el("span", { text: "Switch to Live for the S&P 500, Nasdaq, Dow and Russell." })));
+  else top.appendChild(tile("Indexes", el("div", { cls: "v", text: "Not loaded" }), el("span", { text: "Check your internet connection, then press Refresh." })));
+  body.appendChild(top);
+
+  // chart
+  var cc = el("div", { cls: "card" });
+  if (!chart.symbol) chart.symbol = d.chart_symbol;
+  var symIn = el("input", { type: "text", value: chart.symbol, "aria-label": "Ticker" });
+  var go = el("button", { cls: "alt", type: "button", text: "Show" });
+  var seg = el("div", { cls: "seg" });
+  [["day", "Today, 5 min"], ["6mo", "6 months, daily"], ["tv", "TradingView"]].forEach(function (o) {
+    var b = el("button", { type: "button", text: o[1], cls: (o[0] === "tv" ? chart.view === "tv" : chart.view !== "tv" && chart.span === o[0]) ? "on" : "" });
+    b.addEventListener("click", function () { if (o[0] === "tv") chart.view = "tv"; else { chart.view = "candles"; chart.span = o[0]; } drawChartCard(); });
+    seg.appendChild(b);
+  });
+  var box = el("div");
+  cc.appendChild(el("div", { cls: "chartbar" }, [el("h3", { text: "Chart", style: "margin:0" }), symIn, go, seg]));
+  cc.appendChild(box);
+  body.appendChild(cc);
+  function drawChartCard() {
+    Array.prototype.forEach.call(seg.children, function (b, i) { var key = ["day", "6mo", "tv"][i]; b.className = (key === "tv" ? chart.view === "tv" : chart.view !== "tv" && chart.span === key) ? "on" : ""; });
+    chart.symbol = (symIn.value || "").trim().toUpperCase() || chart.symbol;
+    box.textContent = "";
+    if (chart.view === "tv") return tradingView(box, chart.symbol);
+    box.appendChild(el("p", { cls: "note", text: "Loading " + chart.symbol + "..." }));
+    api("/api/bars", { symbol: chart.symbol, span: chart.span }).then(function (r) { box.textContent = ""; candles(box, r); })
+      .catch(function (e) { box.textContent = ""; box.appendChild(el("p", { cls: "msg bad", text: e.message })); });
+  }
+  go.addEventListener("click", drawChartCard);
+  symIn.addEventListener("keydown", function (e) { if (e.key === "Enter") drawChartCard(); });
+  drawChartCard();
+
+  // positions + plan
+  var two = el("div", { cls: "two" });
+  var pc = el("div", { cls: "card" }, [el("h3", { text: "Your positions" })]);
+  if (d.positions.length) {
+    var tb = el("table", {}, [el("tr", {}, ["Stock", "Shares", "Avg cost", "Last", "Today", "P&L"].map(function (h) { return el("th", { text: h }); }))]);
+    d.positions.forEach(function (p) {
+      var tr = el("tr", { cls: "click" }, [el("td", { text: p.symbol }), el("td", { text: fmt(p.shares, 0) }), el("td", { text: fmt(p.avg_cost) }),
+        el("td", { text: fmt(p.last) }), el("td", {}, [signed(p.day_pct, "%")]), el("td", {}, [signedMoney(p.pnl), " ", signed(p.pnl_pct, "%")])]);
+      tr.addEventListener("click", function () { symIn.value = p.symbol; chart.view = "candles"; chart.span = "day"; drawChartCard(); });
+      tb.appendChild(tr);
+    });
+    pc.appendChild(tb);
+  } else {
+    pc.appendChild(el("p", { cls: "note", text: "No positions recorded in trader/portfolio.json. When an order fills, Claude records it (/trader-broker fill) and it shows up here." }));
+    if (state.mode === "demo" && d.orders.length) {
+      var fill = el("button", { cls: "alt", type: "button", text: "Demo: pretend the TSLA order filled" });
+      fill.addEventListener("click", function () { api("/api/demo/fill").then(function () { render(); }); });
+      pc.appendChild(fill);
+    } else if (state.mode === "demo") {
+      pc.appendChild(el("p", { cls: "note", text: "In the demo, walk steps 1 to 6 first (Guide), then come back to pretend the order filled." }));
+    }
+  }
+  two.appendChild(pc);
+  var tc = el("div", { cls: "card" }, [el("h3", { text: "Today's trade" })]);
+  var p = d.plan;
+  if (p) {
+    tc.appendChild(el("p", {}, [el("b", { text: p.symbol + " " + p.side + " " + p.date }), ", " + (p.setup === "orb" ? "opening-range breakout" : p.setup)]));
+    tc.appendChild(el("div", { cls: "plan" }, [el("span", {}, ["entry ", el("b", { text: fmt(p.entry) })]), el("span", {}, ["stop ", el("b", { text: fmt(p.stop) })]),
+      el("span", {}, ["target ", el("b", { text: fmt(p.target) })]), el("span", {}, ["flat by ", el("b", { text: p.flat_by })])]));
+  } else tc.appendChild(el("p", { cls: "note", text: "No plan yet. Start at step 1 (Scan charts)." }));
+  d.orders.forEach(function (o) {
+    tc.appendChild(el("p", { cls: "note", text: "Proposed order (not placed): " + o.side + " " + o.qty + " " + o.symbol + (o.stop_loss_stop_price ? ", stop-loss " + o.stop_loss_stop_price : "") + (o.take_profit_limit_price ? ", take-profit " + o.take_profit_limit_price : "") }));
+  });
+  if (d.alerts) tc.appendChild(el("pre", { text: d.alerts }));
+  two.appendChild(tc);
+  body.appendChild(two);
+
+  // watch list
+  if (d.watch.length) {
+    var wc = el("div", { cls: "card" }, [el("h3", { text: state.mode === "demo" ? "Watch list (saved demo quotes)" : "Watch list: your plan, positions and scan hits" })]);
+    var wt = el("table", {}, [el("tr", {}, ["Stock", "Last", "Prev close", "Today"].map(function (h) { return el("th", { text: h }); }))]);
+    d.watch.forEach(function (q) {
+      var tr = el("tr", { cls: "click" }, [el("td", { text: q.symbol }), el("td", { text: fmt(q.price) }), el("td", { text: fmt(q.prev_close) }), el("td", {}, [signed(q.change_pct, "%")])]);
+      tr.addEventListener("click", function () { symIn.value = q.symbol; if (chart.view !== "tv") { chart.span = "day"; } drawChartCard(); window.scrollTo(0, 0); });
+      wt.appendChild(tr);
+    });
+    wc.appendChild(wt);
+    body.appendChild(wc);
+  }
+  if (d.errors.length) body.appendChild(el("pre", { cls: "err", text: "Some quotes did not load:\n" + d.errors.join("\n") }));
+}
+
+function cssVar(n) { return getComputedStyle(document.documentElement).getPropertyValue(n).trim(); }
+
+function candles(box, r) {
+  var bars = r.bars;
+  if (!bars.length) { box.appendChild(el("p", { cls: "note", text: "No candles for " + r.symbol + " yet." })); return; }
+  var wrap = el("div", { id: "chartbox" });
+  var cv = el("canvas");
+  var ro = el("div", { cls: "readout" });
+  wrap.appendChild(cv); wrap.appendChild(ro);
+  box.appendChild(wrap);
+  var lines = [];
+  var p = r.plan;
+  if (p) {
+    lines.push({ y: p.target, c: "#1a9f4a", l: "target " + fmt(p.target) });
+    lines.push({ y: p.entry, c: "#1f6feb", l: "entry " + fmt(p.entry) });
+    lines.push({ y: p.stop, c: "#d1242f", l: "stop " + fmt(p.stop) });
+    if (p.opening_range) { lines.push({ y: p.opening_range.high, c: "#8b949e", l: "range high", dash: true }); lines.push({ y: p.opening_range.low, c: "#8b949e", l: "range low", dash: true }); }
+  }
+  var leg = el("div", { cls: "legend" });
+  leg.appendChild(el("span", { text: r.symbol + ", " + (r.interval === "1d" ? "daily candles, 6 months" : "5-minute candles, New York time") }));
+  lines.forEach(function (L) { leg.appendChild(el("span", {}, [el("i", { style: "background:" + L.c }), L.l])); });
+  box.appendChild(leg);
+  var hover = -1;
+  function ny(t) { return new Date(t * 1000).toLocaleString("en-US", { timeZone: "America/New_York", hour: "numeric", minute: "2-digit" }); }
+  function nyd(t) { return new Date(t * 1000).toLocaleDateString("en-US", { timeZone: "America/New_York", month: "short", day: "numeric" }); }
+  function draw() {
+    var dpr = window.devicePixelRatio || 1, W = wrap.clientWidth, H = wrap.clientHeight;
+    cv.width = W * dpr; cv.height = H * dpr;
+    var g = cv.getContext("2d"); g.setTransform(dpr, 0, 0, dpr, 0, 0); g.clearRect(0, 0, W, H);
+    var padR = 64, padB = 22, padT = 24, volH = (H - padB - padT) * 0.18, priceH = H - padB - padT - volH - 8;
+    var lo = Infinity, hi = -Infinity, vmax = 1;
+    bars.forEach(function (b) { lo = Math.min(lo, b.l); hi = Math.max(hi, b.h); vmax = Math.max(vmax, b.v); });
+    lines.forEach(function (L) { lo = Math.min(lo, L.y); hi = Math.max(hi, L.y); });
+    var m = (hi - lo) * 0.06 || 1; lo -= m; hi += m;
+    var plotW = W - padR, step = plotW / bars.length, bw = Math.max(1, Math.min(14, step * 0.7));
+    function Y(v) { return padT + (hi - v) / (hi - lo) * priceH; }
+    var ink = cssVar("--muted"), grid = cssVar("--line");
+    g.font = "11px ui-monospace, Menlo, Consolas, monospace"; g.fillStyle = ink; g.strokeStyle = grid; g.lineWidth = 1;
+    for (var i = 0; i <= 5; i++) { var v = lo + (hi - lo) * i / 5, y = Math.round(Y(v)) + 0.5; g.beginPath(); g.moveTo(0, y); g.lineTo(plotW, y); g.stroke(); g.fillText(fmt(v), plotW + 6, y + 4); }
+    var every = Math.max(1, Math.round(bars.length / 8));
+    bars.forEach(function (b, i) {
+      var x = i * step + step / 2, up = b.c >= b.o, col = up ? "#26a269" : "#e5484d";
+      g.strokeStyle = col; g.fillStyle = col;
+      g.beginPath(); g.moveTo(Math.round(x) + 0.5, Y(b.h)); g.lineTo(Math.round(x) + 0.5, Y(b.l)); g.stroke();
+      var y1 = Y(Math.max(b.o, b.c)), y2 = Y(Math.min(b.o, b.c));
+      g.fillRect(x - bw / 2, y1, bw, Math.max(1, y2 - y1));
+      var vh = b.v / vmax * volH; g.globalAlpha = 0.35; g.fillRect(x - bw / 2, H - padB - vh, bw, vh); g.globalAlpha = 1;
+      if (i % every === 0) { g.fillStyle = ink; g.fillText(r.interval === "1d" ? nyd(b.t) : ny(b.t), x - 16, H - 6); }
+    });
+    lines.forEach(function (L) {
+      var y = Math.round(Y(L.y)) + 0.5; g.strokeStyle = L.c; g.lineWidth = 1.5; g.setLineDash(L.dash ? [4, 4] : []);
+      g.beginPath(); g.moveTo(0, y); g.lineTo(plotW, y); g.stroke(); g.setLineDash([]);
+      g.fillStyle = L.c; g.fillRect(plotW, y - 8, padR, 16); g.fillStyle = "#fff"; g.fillText(fmt(L.y), plotW + 6, y + 4);
+    });
+    var last = bars[bars.length - 1], ly = Math.round(Y(last.c)) + 0.5;
+    g.fillStyle = last.c >= last.o ? "#26a269" : "#e5484d"; g.fillRect(plotW, ly - 8, padR, 16); g.fillStyle = "#fff"; g.fillText(fmt(last.c), plotW + 6, ly + 4);
+    var b = bars[hover >= 0 ? hover : bars.length - 1];
+    if (hover >= 0) { var hx = Math.round(hover * step + step / 2) + 0.5; g.strokeStyle = ink; g.lineWidth = 1; g.setLineDash([3, 3]); g.beginPath(); g.moveTo(hx, padT); g.lineTo(hx, H - padB); g.stroke(); g.setLineDash([]); }
+    ro.textContent = (r.interval === "1d" ? nyd(b.t) : ny(b.t)) + "  O " + fmt(b.o) + "  H " + fmt(b.h) + "  L " + fmt(b.l) + "  C " + fmt(b.c) + "  Vol " + fmt(b.v, 0);
+  }
+  cv.addEventListener("mousemove", function (e) { var rc = cv.getBoundingClientRect(), x = e.clientX - rc.left, plotW = rc.width - 64; hover = x > plotW ? -1 : Math.max(0, Math.min(bars.length - 1, Math.floor(x / (plotW / bars.length)))); draw(); });
+  cv.addEventListener("mouseleave", function () { hover = -1; draw(); });
+  window.addEventListener("resize", draw);
+  draw();
+}
+
+function tradingView(box, symbol) {
+  if (state.mode === "demo") {
+    box.appendChild(el("p", { cls: "note", text: "TradingView shows live charts from the internet, so it is not part of the offline demo. Switch to Live to use it." }));
+    return;
+  }
+  var holder = el("div", { cls: "tradingview-widget-container", style: "height:520px" });
+  holder.appendChild(el("div", { cls: "tradingview-widget-container__widget", style: "height:100%" }));
+  var sc = document.createElement("script");
+  sc.src = "https://s3.tradingview.com/external-embedding/embed-widget-advanced-chart.js";
+  sc.async = true;
+  sc.textContent = JSON.stringify({ autosize: true, symbol: symbol, interval: "5", timezone: "America/New_York",
+    theme: window.matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light", style: "1", locale: "en",
+    allow_symbol_change: true, support_host: "https://www.tradingview.com" });
+  holder.appendChild(sc);
+  box.appendChild(holder);
+  box.appendChild(el("p", { cls: "note", text: "TradingView's free chart widget, loaded from tradingview.com. Its data is TradingView's own; the app's numbers come from Yahoo." }));
 }
 
 document.getElementById("mode-demo").addEventListener("click", function () { setMode("demo"); });

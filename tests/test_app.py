@@ -110,6 +110,56 @@ class DemoTrade(unittest.TestCase):
         self.assertRaises(appm.Refused, self.app.run, "nowhere", "risk", {})
 
 
+class Dashboard(unittest.TestCase):
+    def setUp(self):
+        self.live = tempfile.mkdtemp()
+        self.app = appm.App(self.live)
+
+    def tearDown(self):
+        self.app.cleanup()
+        shutil.rmtree(self.live, ignore_errors=True)
+
+    def test_positions_carry_cost_last_price_and_pnl(self):
+        pf = {"cash": 2086.56, "positions": [{"ticker": "TSLA", "shares": 8.0,
+                                              "lots": [{"id": "TSLA-1", "date": "2026-10-19", "shares": 8.0, "cost": 2913.44}]}]}
+        rows, total = appm.positions(pf, {"TSLA": {"price": 366.475, "prev_close": 354.72}})
+        self.assertEqual(rows[0]["avg_cost"], 364.18)
+        self.assertEqual(rows[0]["pnl"], 18.36)                   # 8 x 366.475 - 2,913.44
+        self.assertEqual(rows[0]["day_pct"], 3.31)
+        self.assertEqual(total, {"value": 2931.8, "cash": 2086.56, "equity": 5018.36, "pnl": 18.36})
+        rows, total = appm.positions(pf, {})                      # no quote: no made-up price
+        self.assertIsNone(rows[0]["last"])
+        self.assertIsNone(rows[0]["pnl"])
+
+    def test_the_demo_dashboard_after_the_trade(self):
+        d = self.app.dashboard("demo")
+        self.assertTrue(d["clock"]["open"])
+        self.assertEqual(d["clock"]["now_new_york"], "2026-10-19 10:55")
+        self.assertEqual(d["positions"], [])
+        self.assertEqual(d["watch"][0]["symbol"], "TSLA")
+        for action in ("entry", "exit", "budget", "alerts_plan"):
+            self.app.run("demo", action, {"stop": "or-mid", "target": "1R"})
+        self.assertEqual(self.app.demo_fill()["code"], 0)
+        d = self.app.dashboard("demo")
+        self.assertEqual(d["plan"]["stop"], 358.32)
+        self.assertEqual(d["orders"][0]["qty"], "8")
+        self.assertEqual([(p["symbol"], p["shares"], p["pnl"]) for p in d["positions"]], [("TSLA", 8.0, 18.36)])
+        self.assertEqual(d["total"]["equity"], 5018.36)
+        self.assertIsNotNone(d["alerts"])
+        self.assertEqual(d["chart_symbol"], "TSLA")
+        self.assertEqual(os.listdir(self.live), [])
+
+    def test_demo_candles_with_the_plan_lines(self):
+        for action in ("entry", "exit"):
+            self.app.run("demo", action, {"stop": "or-mid", "target": "1R"})
+        b = self.app.bars("demo", "tsla", "day")
+        self.assertEqual(b["interval"], "5m")
+        self.assertEqual(len(b["bars"]), 17)                       # 9:30 to 10:50, the saved session
+        self.assertEqual((b["plan"]["entry"], b["plan"]["target"]), (364.18, 370.04))
+        self.assertRaises(appm.Refused, self.app.bars, "demo", "NVDA", "day")
+        self.assertRaises(appm.Refused, self.app.bars, "demo", "TSLA", "5y")
+
+
 class Settings(unittest.TestCase):
     def setUp(self):
         self.live = tempfile.mkdtemp()
