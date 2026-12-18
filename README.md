@@ -152,6 +152,47 @@ for the 60 days to October 19 2026, the 10:15 AM opening-range scan, Yahoo's
 TSLA headlines that morning, the House Clerk's 2026 index, real PTR text and
 real XBRL facts. They reproduce every number in the example above.
 
+## The app: click instead of type
+
+Prefer buttons to a terminal? The pack comes with a small app that runs in
+your web browser, on your own computer. It walks one trade from the scan to
+the ticket, one screen per step, and shows you what each tool printed. It
+never places an order: the broker screen only shows the ticket.
+
+**First time, step by step:**
+
+1. **Get Python.** Mac and Linux usually have it. Check by opening Terminal
+   (Mac: press Cmd+Space, type Terminal) and typing `python3 --version`. You
+   need 3.8 or newer. On Windows, install it from
+   [python.org/downloads](https://www.python.org/downloads/) and tick
+   "Add Python to PATH" in the installer.
+2. **Get this folder.** On the repo's GitHub page click the green **Code**
+   button, then **Download ZIP**, and unzip it. (Or `git clone` it.)
+3. **Open a terminal in that folder.** Type `cd ` (with a space), drag the
+   unzipped folder onto the terminal window, and press Enter.
+4. **Start the app:**
+
+   ```bash
+   python3 app/app.py          # Mac and Linux
+   py app\app.py               # Windows
+   ```
+
+   Your browser opens at http://127.0.0.1:8765. If it does not, paste that
+   address into it yourself.
+5. **Click "Start with step 1".** You begin in **Demo** mode: the Tesla trade
+   above, from saved data. It works on any day, with no internet, and gives
+   the same numbers as the example. Click each step's button, then **Next**.
+6. **Switch to Live** at the top when you want today's data. Scans only find
+   breakouts while the market is open (9:30 AM to 4 PM New York time). Set
+   your budget and max loss per trade under **Settings** first.
+7. **Stop the app** with Ctrl+C in the terminal window.
+
+Live mode saves its files in a `trader/` folder where you started the app
+(`--dir` picks another folder). The demo uses a throwaway folder. Paper
+trading, no shorting, no margin and no options cannot be switched off from
+the app. To place a READY order you ask Claude (`/trader-broker`) and type
+yes for that one order.
+
 ## Fine print
 
 **Not financial advice.** This is software that reads public data and does
@@ -210,6 +251,7 @@ trader-broker/      SKILL.md, ticket.py, claude_desktop_config.example.json
 trader-alerts/      SKILL.md, alerts.py, alerts.example.json
 trader-analyst/     SKILL.md, facts.py, metrics.example.json
 trader-pelosi/      SKILL.md, ptr.py
+app/                app.py, index.html: the point-and-click app
 tests/              unittest suite + offline fixtures
 ```
 

@@ -1,0 +1,360 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Day Trader app</title>
+<style>
+  :root { --bg:#f6f7f9; --card:#fff; --ink:#1d2330; --muted:#5d6675; --line:#dde1e7; --accent:#1f6feb; --good:#1a7f37; --bad:#b42318; --warn:#9a6700; }
+  @media (prefers-color-scheme: dark) {
+    :root { --bg:#0f1218; --card:#171b23; --ink:#e6e9ef; --muted:#9aa3b2; --line:#2a303b; --accent:#4c8dff; --good:#3fb950; --bad:#f85149; --warn:#d29922; }
+  }
+  * { box-sizing: border-box; }
+  body { margin:0; font:15px/1.5 -apple-system, "Segoe UI", Roboto, Helvetica, Arial, sans-serif; background:var(--bg); color:var(--ink); }
+  header { display:flex; flex-wrap:wrap; gap:12px; align-items:center; justify-content:space-between; padding:12px 20px; border-bottom:1px solid var(--line); background:var(--card); position:sticky; top:0; z-index:2; }
+  header h1 { font-size:18px; margin:0; }
+  .modes { display:flex; gap:6px; align-items:center; }
+  .modes button { border:1px solid var(--line); background:var(--bg); color:var(--ink); padding:6px 12px; border-radius:6px; cursor:pointer; font:inherit; }
+  .modes button.on { background:var(--accent); color:#fff; border-color:var(--accent); }
+  .banner { padding:8px 20px; font-size:13px; color:var(--muted); border-bottom:1px solid var(--line); }
+  .banner b { color:var(--ink); }
+  .wrap { display:grid; grid-template-columns:240px 1fr; min-height:calc(100vh - 100px); }
+  nav { border-right:1px solid var(--line); padding:12px 0; background:var(--card); }
+  nav .group { font-size:11px; text-transform:uppercase; letter-spacing:.06em; color:var(--muted); padding:12px 18px 4px; }
+  nav a { display:flex; gap:10px; align-items:center; padding:7px 18px; color:var(--ink); text-decoration:none; cursor:pointer; }
+  nav a:hover { background:var(--bg); }
+  nav a.on { background:var(--bg); border-left:3px solid var(--accent); padding-left:15px; font-weight:600; }
+  nav .num { width:22px; height:22px; border-radius:50%; border:1px solid var(--line); display:inline-flex; align-items:center; justify-content:center; font-size:12px; color:var(--muted); flex:none; }
+  nav a.done .num { background:var(--good); border-color:var(--good); color:#fff; }
+  main { padding:24px 28px; max-width:980px; }
+  main h2 { margin:0 0 4px; font-size:22px; }
+  .lead { color:var(--muted); margin:0 0 16px; }
+  .card { background:var(--card); border:1px solid var(--line); border-radius:10px; padding:16px 18px; margin-bottom:16px; }
+  .fields { display:flex; flex-wrap:wrap; gap:14px 18px; margin-bottom:14px; }
+  .field { display:flex; flex-direction:column; gap:4px; min-width:160px; }
+  .field label { font-size:13px; font-weight:600; }
+  .field small { color:var(--muted); font-size:12px; max-width:260px; }
+  .field input[type=text], .field input[type=number], .field select { font:inherit; padding:7px 9px; border:1px solid var(--line); border-radius:6px; background:var(--bg); color:var(--ink); }
+  .field.check { flex-direction:row; align-items:center; gap:8px; }
+  .buttons { display:flex; flex-wrap:wrap; gap:8px; }
+  button.run { font:inherit; font-weight:600; padding:8px 16px; border-radius:6px; border:1px solid var(--accent); background:var(--accent); color:#fff; cursor:pointer; }
+  button.alt { font:inherit; padding:8px 14px; border-radius:6px; border:1px solid var(--line); background:var(--bg); color:var(--ink); cursor:pointer; }
+  button:disabled { opacity:.55; cursor:wait; }
+  .cmd { font:12px/1.4 ui-monospace, Menlo, Consolas, monospace; color:var(--muted); margin:12px 0 6px; word-break:break-all; }
+  pre { margin:0; padding:14px; background:var(--bg); border:1px solid var(--line); border-radius:8px; font:13px/1.45 ui-monospace, Menlo, Consolas, monospace; white-space:pre-wrap; word-break:break-word; max-height:560px; overflow:auto; }
+  pre.err { border-color:var(--bad); color:var(--bad); margin-top:8px; }
+  .note { font-size:13px; color:var(--muted); }
+  .warn { border-left:4px solid var(--warn); }
+  .msg { margin-top:10px; font-size:14px; }
+  .msg.bad { color:var(--bad); } .msg.good { color:var(--good); }
+  .next { margin-top:14px; }
+  .plan { display:flex; flex-wrap:wrap; gap:6px 18px; font-size:13px; color:var(--muted); }
+  .plan b { color:var(--ink); }
+  ol.steps li { margin-bottom:6px; }
+  @media (max-width: 760px) { .wrap { grid-template-columns:1fr; } nav { border-right:0; border-bottom:1px solid var(--line); } }
+</style>
+</head>
+<body>
+<header>
+  <h1>Day Trader app</h1>
+  <div class="modes">
+    <span class="note">Data:</span>
+    <button id="mode-demo" type="button">Demo (Tesla, Oct 19 2026)</button>
+    <button id="mode-live" type="button">Live (today)</button>
+  </div>
+</header>
+<div class="banner"><b>Not financial advice.</b> Paper trading by default. This app never places an order: the broker step only shows the ticket, and an order goes through only when you type yes to Claude. <span id="folder"></span></div>
+<div class="wrap">
+  <nav id="nav"></nav>
+  <main id="main"></main>
+</div>
+<script>
+"use strict";
+var TOKEN = "__APP_TOKEN__";
+var state = { mode: localStorage.getItem("trader-mode") || "demo", screen: "home", done: {} };
+
+// One screen per step. Each button names a server action; the server decides the exact command.
+var SCREENS = [
+  { id: "home", group: "Start", title: "Start here", home: true },
+  { id: "scanner", group: "One trade, step by step", n: 1, title: "Scan charts",
+    lead: "Find stocks breaking out of their first 15 minutes of trading (the opening range).",
+    fields: [{ name: "at", label: "Scan up to (New York time)", type: "text", ph: "10:15", help: "Leave empty for now. Live only: the demo is pinned at 10:15 AM." }],
+    buttons: [{ action: "scan_orb", label: "Scan for breakouts" },
+              { action: "scan_daily", label: "Daily setups (before the open)", alt: true, live: true },
+              { action: "scan_universe", label: "Download the stock list", alt: true, live: true }],
+    extra: [{ name: "symbols", label: "Daily scan: only these tickers", type: "text", ph: "TSLA, NVDA, AMD", help: "For the daily setups button. Empty scans everything (slow)." }],
+    tip: "Live scans read about a few hundred charts and can take a few minutes. In the demo, TSLA is one of 42 hits." },
+  { id: "news", group: "One trade, step by step", n: 2, title: "Check the news",
+    lead: "Headlines and SEC filings for the stocks you watch, and how far each one moved today.",
+    fields: [{ name: "tickers", label: "Tickers", type: "text", ph: "TSLA", value: "TSLA", help: "Empty uses your scan hits and plan." },
+             { name: "hours", label: "Look back (hours)", type: "number", value: "24" },
+             { name: "all", label: "Show items I already saw", type: "check" }],
+    buttons: [{ action: "news", label: "Get the news" }],
+    tip: "Headlines are leads, not facts. Open the story before you act on it." },
+  { id: "entry", group: "One trade, step by step", n: 3, title: "Time the entry",
+    lead: "Checks whether the setup has triggered: the first 5-minute bar that closes above the range.",
+    fields: [{ name: "symbol", label: "Ticker", type: "text", value: "TSLA" },
+             { name: "setup", label: "Setup", type: "select", options: [["orb", "Opening-range breakout"], ["level", "Close above a price"]] },
+             { name: "level", label: "Price (for Close above a price)", type: "number", ph: "371.20" }],
+    buttons: [{ action: "entry", label: "Check the entry" }],
+    tip: "It never buys. It writes trader/entry.json so the next step knows the entry." },
+  { id: "exit", group: "One trade, step by step", n: 4, title: "Plan the exit",
+    lead: "Sets your stop (where you get out if wrong) and your target (where you take profit) before you buy.",
+    fields: [{ name: "stop", label: "Stop", type: "select", options: [["or-mid", "Middle of the opening range"], ["or-low", "Bottom of the opening range"], ["pct:1", "1% under the entry"], ["atr:1.5", "1.5 x ATR under the entry"]] },
+             { name: "target", label: "Target", type: "select", value: "1R", options: [["1R", "1R: win what you risk"], ["1.5R", "1.5R"], ["2R", "2R: win twice what you risk"]] }],
+    buttons: [{ action: "exit", label: "Make the plan" }, { action: "exit_show", label: "Show my plan", alt: true }],
+    tip: "The demo with the middle stop and 1R gives the reel's plan: stop 358.32, target 370.04." },
+  { id: "timemachine", group: "One trade, step by step", n: 5, title: "Time Machine",
+    lead: "Replays the rest of the day thousands of times from the stock's own recent bars, plus every past day the same setup fired.",
+    fields: [{ name: "replays", label: "Replays", type: "number", value: "10000" },
+             { name: "seed", label: "Seed", type: "number", value: "19", help: "Same seed, same numbers." }],
+    buttons: [{ action: "tm_run", label: "Replay my plan" }, { action: "tm_chart", label: "Fan chart", alt: true }],
+    tip: "A simulation, not a prediction. 10,000 replays take a few seconds." },
+  { id: "budget", group: "One trade, step by step", n: 6, title: "Size the position",
+    lead: "Works out how many shares fit your budget and your max loss per trade, and writes one bracket order (not placed).",
+    fields: [{ name: "limit", label: "Use a limit order at the plan's entry", type: "check" }],
+    buttons: [{ action: "budget", label: "Size it" }],
+    tip: "Change your budget and max loss in Settings." },
+  { id: "risk", group: "One trade, step by step", n: 7, title: "Risk check",
+    lead: "Checks the order against every limit you set. PASS or BLOCK, with the reason.",
+    fields: [], buttons: [{ action: "risk", label: "Check my order" }] },
+  { id: "broker", group: "One trade, step by step", n: 8, title: "Review the ticket",
+    lead: "The order in plain words, and the exact order Claude would send. This app has no buy button.",
+    fields: [], buttons: [{ action: "ticket_show", label: "Show the ticket" }, { action: "ticket_log", label: "Today's decisions", alt: true }],
+    tip: "To place a READY order, open Claude, run /trader-broker and type yes for that one order. Claude asks you once more before anything is sent, to your paper account by default." },
+  { id: "alerts", group: "One trade, step by step", n: 9, title: "Alerts",
+    lead: "Rings when the stop, the target or the 3:55 PM flat-by time hits.",
+    fields: [], buttons: [{ action: "alerts_plan", label: "Add alerts from my plan" }, { action: "alerts_check", label: "Check alerts now" },
+                          { action: "alerts_list", label: "List alerts", alt: true }, { action: "alerts_clock", label: "Is the market open?", alt: true }],
+    tip: "The demo checks at 3:55 PM on Oct 19, so the flat-by alert rings." },
+  { id: "analyst", group: "More tools", title: "Earnings analyst",
+    lead: "Reported numbers quarter by quarter from SEC filings: revenue, margins, EPS and growth.",
+    fields: [{ name: "tickers", label: "Tickers", type: "text", value: "AAPL", help: "The demo has AAPL and KO. Live needs your name and email in Settings." },
+             { name: "quarters", label: "Quarters", type: "number", value: "6" }],
+    buttons: [{ action: "analyst", label: "Read the numbers" }] },
+  { id: "pelosi", group: "More tools", title: "Congress trades",
+    lead: "Stock-trade reports members of the House filed this year (public STOCK Act filings).",
+    fields: [{ name: "member", label: "Member's last name", type: "text", value: "pelosi" }],
+    buttons: [{ action: "pelosi", label: "List filings" }] },
+  { id: "settings", group: "More tools", title: "Settings", settings: true }
+];
+
+function el(tag, attrs, kids) {
+  var e = document.createElement(tag);
+  attrs = attrs || {};
+  Object.keys(attrs).forEach(function (k) {
+    if (k === "text") e.textContent = attrs[k];
+    else if (k === "cls") e.className = attrs[k];
+    else e.setAttribute(k, attrs[k]);
+  });
+  (kids || []).forEach(function (c) { if (c) e.appendChild(typeof c === "string" ? document.createTextNode(c) : c); });
+  return e;
+}
+
+function api(path, body) {
+  body = body || {};
+  body.mode = state.mode;
+  return fetch(path, { method: "POST", headers: { "Content-Type": "application/json", "X-App-Token": TOKEN }, body: JSON.stringify(body) })
+    .then(function (r) { return r.json().then(function (j) { if (!r.ok) throw new Error(j.error || ("error " + r.status)); return j; }); });
+}
+
+function setMode(m) {
+  state.mode = m; state.done = {};
+  localStorage.setItem("trader-mode", m);
+  document.getElementById("mode-demo").className = m === "demo" ? "on" : "";
+  document.getElementById("mode-live").className = m === "live" ? "on" : "";
+  refreshStatus(); render();
+}
+
+function refreshStatus() {
+  api("/api/status").then(function (s) {
+    var f = document.getElementById("folder");
+    f.textContent = s.mode === "live" ? "Your files: " + s.folder + "/trader" : "Demo files are thrown away when the app stops.";
+    var have = {};
+    s.files.forEach(function (x) { have[x] = true; });
+    var marks = { scanner: "watchlist.json", entry: "entry.json", exit: "plan.json", timemachine: "timemachine.json", budget: "orders.json", alerts: "alerts.json" };
+    Object.keys(marks).forEach(function (k) { if (have[marks[k]]) state.done[k] = true; });
+    state.plan = s.plan;
+    renderNav();
+  }).catch(function () {});
+}
+
+function renderNav() {
+  var nav = document.getElementById("nav");
+  nav.textContent = "";
+  var group = null;
+  SCREENS.forEach(function (s) {
+    if (s.group !== group) { group = s.group; nav.appendChild(el("div", { cls: "group", text: group })); }
+    var a = el("a", { cls: (state.screen === s.id ? "on " : "") + (state.done[s.id] ? "done" : "") }, [
+      s.n ? el("span", { cls: "num", text: state.done[s.id] ? "\u2713" : String(s.n) }) : null, s.title]);
+    a.addEventListener("click", function () { state.screen = s.id; render(); });
+    nav.appendChild(a);
+  });
+}
+
+function fieldEl(f, values) {
+  var id = "f-" + f.name, input;
+  if (f.type === "select") {
+    input = el("select", { id: id });
+    f.options.forEach(function (o) { var op = el("option", { value: o[0], text: o[1] }); if ((f.value || f.options[0][0]) === o[0]) op.selected = true; input.appendChild(op); });
+  } else if (f.type === "check") {
+    input = el("input", { id: id, type: "checkbox" });
+    return el("div", { cls: "field check" }, [input, el("label", { "for": id, text: f.label })]);
+  } else {
+    input = el("input", { id: id, type: f.type === "number" ? "number" : "text", placeholder: f.ph || "" });
+    if (f.value) input.value = f.value;
+    if (f.type === "number") input.step = "any";
+  }
+  values.push(f);
+  return el("div", { cls: "field" }, [el("label", { "for": id, text: f.label }), input, f.help ? el("small", { text: f.help }) : null]);
+}
+
+function collect(list) {
+  var out = {};
+  list.forEach(function (f) {
+    var e = document.getElementById("f-" + f.name);
+    if (!e) return;
+    out[f.name] = e.type === "checkbox" ? e.checked : e.value;
+  });
+  return out;
+}
+
+function planLine() {
+  var p = state.plan;
+  if (!p) return null;
+  return el("div", { cls: "plan" }, [
+    el("span", {}, ["Your plan: ", el("b", { text: p.symbol + " " + p.side })]),
+    el("span", {}, ["entry ", el("b", { text: String(p.entry) })]),
+    el("span", {}, ["stop ", el("b", { text: String(p.stop) })]),
+    el("span", {}, ["target ", el("b", { text: String(p.target) })]),
+    el("span", {}, ["flat by ", el("b", { text: String(p.flat_by) })])]);
+}
+
+function render() {
+  renderNav();
+  var s = SCREENS.filter(function (x) { return x.id === state.screen; })[0];
+  var main = document.getElementById("main");
+  main.textContent = "";
+  if (s.home) return renderHome(main);
+  if (s.settings) return renderSettings(main);
+  main.appendChild(el("h2", { text: (s.n ? s.n + ". " : "") + s.title }));
+  main.appendChild(el("p", { cls: "lead", text: s.lead }));
+  var card = el("div", { cls: "card" });
+  var values = [];
+  var fs = el("div", { cls: "fields" });
+  (s.fields || []).concat(state.mode === "live" ? (s.extra || []) : []).forEach(function (f) { fs.appendChild(fieldEl(f, values)); });
+  if (values.length) card.appendChild(fs);
+  if (state.mode === "demo" && values.length && s.id !== "analyst" && s.id !== "exit" && s.id !== "timemachine")
+    card.appendChild(el("p", { cls: "note", text: "Demo mode uses saved data, so some boxes are fixed. Switch to Live to use your own." }));
+  var btns = el("div", { cls: "buttons" });
+  var out = el("div");
+  s.buttons.forEach(function (b) {
+    if (b.live && state.mode === "demo") return;
+    var btn = el("button", { cls: b.alt ? "alt" : "run", type: "button", text: b.label });
+    btn.addEventListener("click", function () { runAction(s, b, collect(values), btn, out); });
+    btns.appendChild(btn);
+  });
+  card.appendChild(btns);
+  if (s.tip) card.appendChild(el("p", { cls: "note", text: s.tip }));
+  var pl = planLine();
+  if (pl && s.n && s.n > 4) card.appendChild(pl);
+  card.appendChild(out);
+  main.appendChild(card);
+}
+
+function runAction(s, b, fields, btn, out) {
+  var all = document.querySelectorAll("button");
+  all.forEach(function (x) { x.disabled = true; });
+  out.textContent = "";
+  out.appendChild(el("p", { cls: "msg", text: "Running... (live scans can take a few minutes)" }));
+  api("/api/run", { action: b.action, fields: fields }).then(function (r) {
+    out.textContent = "";
+    if (s.n) state.done[s.id] = true;
+    out.appendChild(el("div", { cls: "cmd", text: "Same as typing: " + r.command }));
+    if (r.out) out.appendChild(el("pre", { text: r.out }));
+    if (r.err) out.appendChild(el("pre", { cls: "err", text: r.err }));
+    if (!r.out && !r.err) out.appendChild(el("p", { cls: "msg", text: "Done, nothing printed." }));
+    var i = SCREENS.indexOf(s), nxt = SCREENS[i + 1];
+    if (s.n && nxt && nxt.n) {
+      var go = el("button", { cls: "alt next", type: "button", text: "Next: " + nxt.title + " \u2192" });
+      go.addEventListener("click", function () { state.screen = nxt.id; render(); });
+      out.appendChild(go);
+    }
+    refreshStatus();
+  }).catch(function (e) {
+    out.textContent = "";
+    out.appendChild(el("p", { cls: "msg bad", text: e.message }));
+  }).then(function () { all.forEach(function (x) { x.disabled = false; }); });
+}
+
+function renderHome(main) {
+  main.appendChild(el("h2", { text: "Start here" }));
+  main.appendChild(el("p", { cls: "lead", text: "Walk one day trade from the scan to the ticket, one screen at a time. Each button runs one of the skill's tools and shows you what it printed." }));
+  var c = el("div", { cls: "card" });
+  c.appendChild(el("p", {}, [el("b", { text: "Demo" }), " replays the reel's real Tesla trade from Monday October 19 2026, with saved data. It works any day, with no internet. Start here."]));
+  c.appendChild(el("p", {}, [el("b", { text: "Live" }), " uses today's free public data. Scans only find breakouts while the market is open (9:30 AM to 4 PM New York time)."]));
+  var ol = el("ol", { cls: "steps" });
+  ["Scan charts for breakouts.", "Check the news on the stock.", "Time the entry.", "Plan the exit: stop and target.",
+   "Replay it in the Time Machine.", "Size the position to your max loss.", "Run the risk check.",
+   "Review the ticket. To place it, you type yes to Claude, never here.", "Set alerts for the stop, the target and the close."]
+    .forEach(function (t) { ol.appendChild(el("li", { text: t })); });
+  c.appendChild(ol);
+  var start = el("button", { cls: "run", type: "button", text: "Start with step 1" });
+  start.addEventListener("click", function () { state.screen = "scanner"; render(); });
+  var reset = el("button", { cls: "alt", type: "button", text: "Start the demo over" });
+  reset.addEventListener("click", function () {
+    api("/api/demo/reset").then(function () { state.done = {}; state.plan = null; refreshStatus(); render(); });
+  });
+  var b = el("div", { cls: "buttons" }, [start, state.mode === "demo" ? reset : null]);
+  c.appendChild(b);
+  main.appendChild(c);
+  main.appendChild(el("div", { cls: "card warn" }, [el("p", { cls: "note", text: "Most people who day trade lose money. This is software that reads public data and does arithmetic. It cannot see the future. Decide for yourself." })]));
+}
+
+var LABELS = {
+  budget: ["Account budget ($)", "money"], max_loss_per_trade_usd: ["Max loss per trade ($)", "money"],
+  max_daily_loss_usd: ["Max loss per day ($)", "money"], max_trades_per_day: ["Max trades per day", "count"],
+  min_reward_risk: ["Min reward to risk", "ratio"], no_entries_before: ["No entries before (NY time)", "time"],
+  no_entries_after: ["No entries after (NY time)", "time"], flat_by: ["Out of every trade by (NY time)", "time"],
+  sec_user_agent: ["Your name and email for SEC", "text"]
+};
+
+function renderSettings(main) {
+  main.appendChild(el("h2", { text: "Settings" }));
+  main.appendChild(el("p", { cls: "lead", text: state.mode === "demo" ? "Demo settings (thrown away when the app stops)." : "Your settings, saved in trader/config.json." }));
+  var c = el("div", { cls: "card" });
+  main.appendChild(c);
+  api("/api/settings").then(function (s) {
+    var fs = el("div", { cls: "fields" });
+    Object.keys(LABELS).forEach(function (k) {
+      var inp = el("input", { id: "s-" + k, type: LABELS[k][1] === "text" || LABELS[k][1] === "time" ? "text" : "number" });
+      if (inp.type === "number") inp.step = "any";
+      inp.value = s.editable[k] === null || s.editable[k] === undefined ? "" : String(s.editable[k]);
+      fs.appendChild(el("div", { cls: "field" }, [el("label", { "for": "s-" + k, text: LABELS[k][0] }), inp,
+        k === "sec_user_agent" ? el("small", { text: "SEC asks every visitor to say who they are. It stays on this computer." }) : null]));
+    });
+    c.appendChild(fs);
+    var msg = el("p", { cls: "msg" });
+    var save = el("button", { cls: "run", type: "button", text: "Save settings" });
+    save.addEventListener("click", function () {
+      var vals = {};
+      Object.keys(LABELS).forEach(function (k) { vals[k] = document.getElementById("s-" + k).value; });
+      api("/api/settings/save", { settings: vals }).then(function () { msg.className = "msg good"; msg.textContent = "Saved."; })
+        .catch(function (e) { msg.className = "msg bad"; msg.textContent = e.message; });
+    });
+    c.appendChild(el("div", { cls: "buttons" }, [save]));
+    c.appendChild(msg);
+    var lk = s.locked;
+    c.appendChild(el("p", { cls: "note", text: "Kept safe, not changeable here: paper trading " + (lk.paper ? "on" : "off") +
+      ", shorting " + (lk.allow_short ? "on" : "off") + ", margin " + (lk.allow_margin ? "on" : "off") +
+      ", options " + (lk.allow_options ? "on" : "off") + ", stop required " + (lk.require_stop ? "yes" : "no") +
+      ". Edit trader/config.json by hand if you really mean to change them." }));
+  }).catch(function (e) { c.appendChild(el("p", { cls: "msg bad", text: e.message })); });
+}
+
+document.getElementById("mode-demo").addEventListener("click", function () { setMode("demo"); });
+document.getElementById("mode-live").addEventListener("click", function () { setMode("live"); });
+setMode(state.mode);
+</script>
+</body>
+</html>
