@@ -23,6 +23,7 @@ trader-<name>/SKILL.md     frontmatter name: trader-<name>, long description wit
 trader-<name>/<tool>.py    one stdlib script per skill; usage in the module docstring
 trader-<name>/*.example.json
 app/app.py, index.html     local browser app over the tools (demo on fixtures, live)
+app/projection.py          P&L projection (bootstrap of daily moves) for the app's Projection screen
 tests/test_<name>.py       loads scripts via tests/_load.py (folder names have hyphens)
 tests/test_repo.py         repo-shape rules (see below)
 .claude-plugin/            plugin.json + marketplace.json; "skills": "./"

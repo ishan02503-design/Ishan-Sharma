@@ -3,6 +3,8 @@
 It opens a page in your web browser. The first screen is a dashboard: the
 market clock, the big index funds, your positions with profit and loss, your
 plan, alerts that rang, and a candlestick chart (or TradingView's chart, live).
+A projection screen charts the best, likely and worst profit or loss of a
+position over the next days (app/projection.py does the math).
 Then one screen per step of a trade
 (scanner, news, entry, exit, time machine, budget, risk, broker, alerts) plus
 the analyst, the Pelosi tracker and your settings. Each button runs the same
@@ -56,6 +58,7 @@ EXAMPLE_CONFIG = os.path.join(ROOT, "trader-budget", "config.example.json")
 # the reel's clock and saved data, used in demo mode
 DEMO_NOW = "2026-10-19 10:15"
 DEMO = {
+    "daily": os.path.join(FIX, "trader-scanner", "daily-spark-2026-10-19.json"),
     "wall": os.path.join(FIX, "trader-scanner", "wall5m-2026-10-19.json.gz"),
     "news": os.path.join(FIX, "trader-news"),
     "tsla5m": os.path.join(FIX, "trader-entry", "TSLA-2026-10-19-5m.json"),
@@ -552,6 +555,59 @@ class App(object):
         return {"code": r.returncode, "out": r.stdout.decode("utf-8", "replace"),
                 "err": r.stderr.decode("utf-8", "replace")}
 
+    def projection(self, mode, req):
+        """The projection screen: numbers for the charts, the text, and the command."""
+        demo = mode == "demo"
+        proj = tool("app", "projection")
+        rows = req.get("holdings") or []
+        if not isinstance(rows, list) or not rows:
+            raise Refused("add at least one stock and a number of shares")
+        if len(rows) > 10:
+            raise Refused("10 stocks at most")
+        holdings, spec = [], []
+        for r in rows:
+            if not isinstance(r, dict):
+                raise Refused("each holding needs a ticker and shares")
+            sym = ticker(r.get("symbol"))
+            shares = float(number(r.get("shares"), "shares", 0.0001, 10000000))
+            price = r.get("price")
+            price = float(number(price, "price paid", 0.01, 1000000)) if str(price or "").strip() else None
+            holdings.append({"symbol": sym, "shares": shares, "price": price})
+            spec.append("%s=%s%s" % (sym, format(shares, "g"), "@%s" % format(price, "g") if price else ""))
+        if len(set(h["symbol"] for h in holdings)) != len(holdings):
+            raise Refused("each ticker once, please")
+        days = int(number(req.get("days") or 20, "days", 1, 252, whole=True))
+        paths = int(number(req.get("paths") or 10000, "paths", 100, 50000, whole=True))
+        seed = int(number(req.get("seed") or 19, "seed", 0, 1000000, whole=True))
+        stop = float(number(req["stop"], "stop", 0.01, 1000000)) if str(req.get("stop") or "").strip() else None
+        target = float(number(req["target"], "target", 0.01, 1000000)) if str(req.get("target") or "").strip() else None
+        keep = yes(req.get("keep_trend"))
+        try:
+            closes = proj.load_closes([h["symbol"] for h in holdings], DEMO["daily"] if demo else None)
+            r = proj.project(holdings, closes, days, paths, seed, stop, target, keep)
+        except proj.ProjectionError as e:
+            msg = str(e)
+            if demo and "no saved prices" in msg:
+                msg += ". Switch to Live for any US stock."
+            raise Refused(msg)
+        args = spec + ["--days", str(days)]
+        if paths != 10000:
+            args += ["--paths", str(paths)]
+        if seed != 19:
+            args += ["--seed", str(seed)]
+        if stop is not None:
+            args += ["--stop", format(stop, "g")]
+        if target is not None:
+            args += ["--target", format(target, "g")]
+        if keep:
+            args.append("--keep-trend")
+        if demo:
+            args += ["--offline", DEMO["daily"]]
+        cmd = ["python3", "app/projection.py"] + [os.path.relpath(a, ROOT) if a.startswith(ROOT + os.sep) else a for a in args]
+        r["text"] = proj.describe(r)
+        r["command"] = " ".join(cmd)
+        return r
+
     def status(self, mode):
         cwd = self.folder(mode)
         return {"mode": mode, "folder": cwd, "files": files(cwd),
@@ -659,6 +715,8 @@ class Handler(BaseHTTPRequestHandler):
                 return self.send(200, self.app.dashboard(mode))
             if self.path == "/api/bars":
                 return self.send(200, self.app.bars(mode, req.get("symbol"), req.get("span", "day")))
+            if self.path == "/api/projection":
+                return self.send(200, self.app.projection(mode, req))
             if self.path == "/api/demo/fill":
                 return self.send(200, self.app.demo_fill())
             if self.path == "/api/demo/reset":

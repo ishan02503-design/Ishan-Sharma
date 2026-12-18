@@ -160,7 +160,13 @@ market is open, the S&P 500, Nasdaq, Dow and Russell, your positions with
 profit and loss, today's plan and order, the alerts that rang, and a
 candlestick chart with your entry, stop and target drawn on it (or
 TradingView's own chart, in Live mode). It refreshes every minute while the
-market is open. Then it walks one trade from the scan to the ticket, one
+market is open. The **Projection** screen charts what a position (or a few) could be worth
+over the next days: the worst, bad, likely, good and best case in dollars,
+the chance of a profit, and how often the stop or the target comes first,
+from 10,000 paths built out of each stock's own past daily moves. It
+projects; you decide. The same from the terminal:
+`python3 app/projection.py TSLA=8@364.18 --days 5 --stop 358.32 --target 370.04`.
+Then it walks one trade from the scan to the ticket, one
 screen per step, and shows you what each tool printed. It never places an
 order: the broker screen only shows the ticket.
 
@@ -260,7 +266,7 @@ trader-broker/      SKILL.md, ticket.py, claude_desktop_config.example.json
 trader-alerts/      SKILL.md, alerts.py, alerts.example.json
 trader-analyst/     SKILL.md, facts.py, metrics.example.json
 trader-pelosi/      SKILL.md, ptr.py
-app/                app.py, index.html: the point-and-click app
+app/                app.py, index.html, projection.py: the point-and-click app
 tests/              unittest suite + offline fixtures
 ```
 

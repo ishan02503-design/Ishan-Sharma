@@ -78,6 +78,16 @@
   .two { display:grid; grid-template-columns:1fr 1fr; gap:16px; }
   @media (max-width: 1000px) { .two { grid-template-columns:1fr; } }
   h3 { margin:0 0 10px; font-size:15px; }
+
+  .hold { display:flex; gap:8px; align-items:center; margin-bottom:8px; flex-wrap:wrap; }
+  .hold input { font:inherit; padding:6px 8px; border:1px solid var(--line); border-radius:6px; background:var(--bg); color:var(--ink); width:120px; }
+  .hold input.sym { width:90px; text-transform:uppercase; }
+  .cases { display:grid; grid-template-columns:repeat(5, 1fr); gap:10px; margin-bottom:16px; }
+  @media (max-width: 900px) { .cases { grid-template-columns:repeat(2, 1fr); } }
+  .canvasbox { position:relative; height:300px; }
+  .canvasbox canvas { width:100%; height:100%; display:block; }
+  .stack { display:flex; height:26px; border-radius:6px; overflow:hidden; font-size:12px; color:#fff; font-weight:600; }
+  .stack div { display:flex; align-items:center; justify-content:center; white-space:nowrap; overflow:hidden; }
   @media (max-width: 760px) { .wrap { grid-template-columns:1fr; } nav { border-right:0; border-bottom:1px solid var(--line); } }
 </style>
 </head>
@@ -104,6 +114,7 @@ var dashTimer = null;
 // One screen per step. Each button names a server action; the server decides the exact command.
 var SCREENS = [
   { id: "dashboard", group: "Start", title: "Dashboard", dash: true },
+  { id: "projection", group: "Start", title: "Projection", proj: true },
   { id: "home", group: "Start", title: "Guide", home: true },
   { id: "scanner", group: "One trade, step by step", n: 1, title: "Scan charts",
     lead: "Find stocks breaking out of their first 15 minutes of trading (the opening range).",
@@ -266,6 +277,7 @@ function render() {
   main.textContent = "";
   if (dashTimer) { clearInterval(dashTimer); dashTimer = null; }
   if (s.dash) return renderDashboard(main);
+  if (s.proj) return renderProjection(main);
   if (s.home) return renderHome(main);
   if (s.settings) return renderSettings(main);
   main.appendChild(el("h2", { text: (s.n ? s.n + ". " : "") + s.title }));
@@ -596,6 +608,176 @@ function tradingView(box, symbol) {
   holder.appendChild(sc);
   box.appendChild(holder);
   box.appendChild(el("p", { cls: "note", text: "TradingView's free chart widget, loaded from tradingview.com. Its data is TradingView's own; the app's numbers come from Yahoo." }));
+}
+
+// ---------------------------------------------------------------- projection
+
+var proj = { rows: null };
+
+function renderProjection(main) {
+  main.appendChild(el("h2", { text: "Projection" }));
+  main.appendChild(el("p", { cls: "lead", text: "What a position could be worth over the next days: thousands of paths built from each stock's own past daily moves. It shows the worst, likely and best cases. You decide what to do." }));
+  var c = el("div", { cls: "card" });
+  main.appendChild(c);
+  if (!proj.rows) proj.rows = [{ symbol: "TSLA", shares: "8", price: "364.18" }];
+  var list = el("div");
+  function drawRows() {
+    list.textContent = "";
+    list.appendChild(el("div", { cls: "hold note" }, [el("span", { text: "Stock", style: "width:90px" }), el("span", { text: "Shares", style: "width:120px" }), el("span", { text: "Price you paid (empty = last close)" })]));
+    proj.rows.forEach(function (r, i) {
+      var sym = el("input", { cls: "sym", type: "text", value: r.symbol, "aria-label": "Ticker" });
+      var sh = el("input", { type: "number", value: r.shares, step: "any", "aria-label": "Shares" });
+      var pr = el("input", { type: "number", value: r.price || "", step: "any", "aria-label": "Price paid" });
+      sym.addEventListener("input", function () { r.symbol = sym.value; });
+      sh.addEventListener("input", function () { r.shares = sh.value; });
+      pr.addEventListener("input", function () { r.price = pr.value; });
+      var rm = el("button", { cls: "alt", type: "button", text: "Remove" });
+      rm.addEventListener("click", function () { proj.rows.splice(i, 1); drawRows(); });
+      list.appendChild(el("div", { cls: "hold" }, [sym, sh, pr, proj.rows.length > 1 ? rm : null]));
+    });
+  }
+  drawRows();
+  c.appendChild(list);
+  var add = el("button", { cls: "alt", type: "button", text: "+ Add a stock" });
+  add.addEventListener("click", function () { if (proj.rows.length < 10) { proj.rows.push({ symbol: "", shares: "", price: "" }); drawRows(); } });
+  var usePlan = el("button", { cls: "alt", type: "button", text: "Use my plan" });
+  var usePos = el("button", { cls: "alt", type: "button", text: "Use my positions" });
+  var fillMsg = el("span", { cls: "note" });
+  c.appendChild(el("div", { cls: "buttons", style: "margin-bottom:14px" }, [add, usePlan, usePos, fillMsg]));
+
+  var fields = [{ name: "days", label: "Days ahead (trading days)", type: "select", value: "20", options: [["1", "1 day"], ["5", "5 days (a week)"], ["20", "20 days (a month)"], ["60", "60 days (3 months)"], ["120", "120 days (6 months)"], ["252", "252 days (a year)"]] },
+                { name: "stop", label: "Stop (one stock only)", type: "number", ph: "358.32", help: "Out at the first daily close at or under it." },
+                { name: "target", label: "Target (one stock only)", type: "number", ph: "370.04" },
+                { name: "keep_trend", label: "Keep the past trend (a run-up goes on)", type: "check" }];
+  var vals = [];
+  var fs = el("div", { cls: "fields" });
+  fields.forEach(function (f) { fs.appendChild(fieldEl(f, vals)); });
+  c.appendChild(fs);
+  if (state.mode === "demo") c.appendChild(el("p", { cls: "note", text: "Demo: saved daily prices to Oct 19 2026 for AMZN, BAC, BLK, CCL, CI, F, GE, HD, JPM, KO, MS, MSFT, NVDA, PLUG, PNC, RCL, RIVN, TSLA and XOM. Live works for any US stock." }));
+  var run = el("button", { cls: "run", type: "button", text: "Project it" });
+  c.appendChild(el("div", { cls: "buttons" }, [run]));
+  var out = el("div");
+  main.appendChild(out);
+
+  usePlan.addEventListener("click", function () {
+    api("/api/dashboard").then(function (d) {
+      var p = d.plan;
+      if (!p) { fillMsg.textContent = "No plan yet: make one in step 4."; return; }
+      var o = (d.orders || []).filter(function (x) { return x.symbol === p.symbol; })[0];
+      proj.rows = [{ symbol: p.symbol, shares: o ? String(o.qty) : "1", price: String(p.entry) }];
+      drawRows();
+      document.getElementById("f-stop").value = p.stop; document.getElementById("f-target").value = p.target;
+      document.getElementById("f-days").value = "5";
+      fillMsg.textContent = o ? "Filled from your plan and order." : "Filled from your plan (1 share: size it in step 6).";
+    }).catch(function (e) { fillMsg.textContent = e.message; });
+  });
+  usePos.addEventListener("click", function () {
+    api("/api/dashboard").then(function (d) {
+      if (!d.positions.length) { fillMsg.textContent = "No positions recorded yet."; return; }
+      proj.rows = d.positions.slice(0, 10).map(function (p) { return { symbol: p.symbol, shares: String(p.shares), price: p.avg_cost ? String(p.avg_cost) : "" }; });
+      drawRows();
+      document.getElementById("f-stop").value = ""; document.getElementById("f-target").value = "";
+      fillMsg.textContent = "Filled from your positions.";
+    }).catch(function (e) { fillMsg.textContent = e.message; });
+  });
+  run.addEventListener("click", function () {
+    var f = collect(vals);
+    run.disabled = true;
+    out.textContent = "";
+    out.appendChild(el("p", { cls: "msg", text: "Projecting..." }));
+    api("/api/projection", { holdings: proj.rows, days: f.days, stop: f.stop, target: f.target, keep_trend: f.keep_trend }).then(function (r) {
+      out.textContent = ""; drawProjection(out, r);
+    }).catch(function (e) { out.textContent = ""; out.appendChild(el("p", { cls: "msg bad", text: e.message })); })
+      .then(function () { run.disabled = false; });
+  });
+}
+
+function drawProjection(out, r) {
+  var names = [["worst", "Worst", "1 in 20 ends worse"], ["bad", "Bad", "1 in 4 ends worse"], ["likely", "Likely", "the middle outcome"], ["good", "Good", "1 in 4 ends better"], ["best", "Best", "1 in 20 ends better"]];
+  out.appendChild(el("h3", { text: "Profit or loss after " + r.days + " trading day" + (r.days > 1 ? "s" : "") + " on " + money(r.cost) }));
+  var cases = el("div", { cls: "cases" });
+  names.forEach(function (n) {
+    var cc = r.cases[n[0]];
+    cases.appendChild(tile(n[1], el("div", { cls: "v" }, [signedMoney(cc.pnl)]), el("span", {}, [signed(cc.pct, "%"), ", " + n[2]])));
+  });
+  out.appendChild(cases);
+  var odds = el("div", { cls: "grid" });
+  odds.appendChild(tile("Chance of a profit", el("div", { cls: "v", text: fmt(r.chance_profit_pct, 1) + "%" }), el("span", { text: "of " + fmt(r.paths, 0) + " paths" })));
+  odds.appendChild(tile("Chance of losing over 5%", el("div", { cls: "v", text: fmt(r.chance_loss_over_5pct, 1) + "%" }), el("span", { text: "more than " + money(r.cost * 0.05) })));
+  odds.appendChild(tile("Average outcome", el("div", { cls: "v" }, [signedMoney(r.average)]), el("span", { text: "pulled by the big wins and losses" })));
+  odds.appendChild(tile("Typical daily move", el("div", { cls: "v", text: fmt(r.history.daily_vol_pct) + "%" }), el("span", { text: "from " + r.history.from + " to " + r.history.to })));
+  out.appendChild(odds);
+  if (r.exits) {
+    var e = r.exits, ec = el("div", { cls: "card" }, [el("h3", { text: "Which comes first" })]);
+    var st = el("div", { cls: "stack" });
+    [["stop", "#d1242f", "stop"], ["target", "#1a9f4a", "target"], ["neither", "#8b949e", "neither"]].forEach(function (x) {
+      if (e[x[0]] > 0) st.appendChild(el("div", { style: "width:" + e[x[0]] + "%;background:" + x[1], text: x[2] + " " + fmt(e[x[0]], 1) + "%" }));
+    });
+    ec.appendChild(st);
+    out.appendChild(ec);
+  }
+  var two = el("div", { cls: "two" });
+  var f1 = el("div", { cls: "card" }, [el("h3", { text: "Range of profit or loss, day by day" })]);
+  var b1 = el("div", { cls: "canvasbox" }); f1.appendChild(b1);
+  f1.appendChild(el("div", { cls: "legend" }, [el("span", {}, [el("i", { style: "background:rgba(31,111,235,.18);height:10px" }), "9 in 10 paths"]), el("span", {}, [el("i", { style: "background:rgba(31,111,235,.38);height:10px" }), "half the paths"]), el("span", {}, [el("i", { style: "background:#1f6feb" }), "likely"])]));
+  var f2 = el("div", { cls: "card" }, [el("h3", { text: "Where the " + fmt(r.paths, 0) + " paths end" })]);
+  var b2 = el("div", { cls: "canvasbox" }); f2.appendChild(b2);
+  f2.appendChild(el("div", { cls: "legend" }, [el("span", {}, [el("i", { style: "background:#e5484d;height:10px" }), "loss"]), el("span", {}, [el("i", { style: "background:#26a269;height:10px" }), "profit"]), el("span", { text: "dashed lines: worst, likely, best" })]));
+  two.appendChild(f1); two.appendChild(f2);
+  out.appendChild(two);
+  fanChart(b1, r); histChart(b2, r);
+  out.appendChild(el("div", { cls: "cmd", text: "Same as typing: " + r.command }));
+  out.appendChild(el("pre", { text: r.text }));
+}
+
+function canvasIn(box) {
+  var cv = el("canvas"); box.appendChild(cv);
+  var dpr = window.devicePixelRatio || 1, W = box.clientWidth, H = box.clientHeight;
+  cv.width = W * dpr; cv.height = H * dpr;
+  var g = cv.getContext("2d"); g.setTransform(dpr, 0, 0, dpr, 0, 0);
+  g.font = "11px ui-monospace, Menlo, Consolas, monospace";
+  return { g: g, W: W, H: H };
+}
+
+function shortMoney(x) { var a = Math.abs(x); return (x < 0 ? "-$" : "$") + (a >= 10000 ? fmt(a / 1000, 1) + "k" : fmt(a, 0)); }
+
+function fanChart(box, r) {
+  var c = canvasIn(box), g = c.g, W = c.W, H = c.H, padL = 64, padB = 22, padT = 10, padR = 10;
+  var fan = [{ p5: 0, p25: 0, p50: 0, p75: 0, p95: 0 }].concat(r.fan);
+  var lo = 0, hi = 0;
+  fan.forEach(function (f) { lo = Math.min(lo, f.p5); hi = Math.max(hi, f.p95); });
+  var m = (hi - lo) * 0.08 || 1; lo -= m; hi += m;
+  function X(i) { return padL + i / (fan.length - 1) * (W - padL - padR); }
+  function Y(v) { return padT + (hi - v) / (hi - lo) * (H - padT - padB); }
+  var ink = cssVar("--muted"), grid = cssVar("--line");
+  g.strokeStyle = grid; g.fillStyle = ink; g.lineWidth = 1;
+  for (var i = 0; i <= 4; i++) { var v = lo + (hi - lo) * i / 4, y = Math.round(Y(v)) + 0.5; g.beginPath(); g.moveTo(padL, y); g.lineTo(W - padR, y); g.stroke(); g.fillText(shortMoney(v), 4, y + 4); }
+  function band(a, b, col) { g.fillStyle = col; g.beginPath(); fan.forEach(function (f, i) { g[i ? "lineTo" : "moveTo"](X(i), Y(f[a])); }); for (var j = fan.length - 1; j >= 0; j--) g.lineTo(X(j), Y(fan[j][b])); g.closePath(); g.fill(); }
+  band("p95", "p5", "rgba(31,111,235,.18)"); band("p75", "p25", "rgba(31,111,235,.30)");
+  g.strokeStyle = "#1f6feb"; g.lineWidth = 2; g.beginPath(); fan.forEach(function (f, i) { g[i ? "lineTo" : "moveTo"](X(i), Y(f.p50)); }); g.stroke();
+  g.strokeStyle = ink; g.lineWidth = 1; g.setLineDash([4, 4]); g.beginPath(); g.moveTo(padL, Y(0)); g.lineTo(W - padR, Y(0)); g.stroke(); g.setLineDash([]);
+  g.fillStyle = ink; var every = Math.max(1, Math.round(r.days / 6));
+  for (var d = 0; d <= r.days; d += every) g.fillText("day " + d, Math.min(W - 52, X(d) - 14), H - 6);
+}
+
+function histChart(box, r) {
+  var c = canvasIn(box), g = c.g, W = c.W, H = c.H, padL = 10, padB = 22, padT = 10, padR = 10;
+  var h = r.histogram, n = h.counts.length, max = Math.max.apply(null, h.counts) || 1;
+  var lo = h.from, hi = h.from + h.width * n;
+  if (hi - lo < 1e-6) { hi = lo + 1; }
+  function X(v) { return padL + (v - lo) / (hi - lo) * (W - padL - padR); }
+  var bw = (W - padL - padR) / n, ink = cssVar("--muted");
+  h.counts.forEach(function (k, i) {
+    var x0 = lo + i * h.width, mid = x0 + h.width / 2, bh = k / max * (H - padT - padB);
+    g.fillStyle = mid < 0 ? "#e5484d" : "#26a269";
+    g.fillRect(padL + i * bw + 1, H - padB - bh, Math.max(1, bw - 2), bh);
+  });
+  [["worst", "worst"], ["likely", "likely"], ["best", "best"]].forEach(function (k) {
+    var v = r.cases[k[0]].pnl; if (v < lo || v > hi) return;
+    var x = Math.round(X(v)) + 0.5; g.strokeStyle = ink; g.setLineDash([4, 3]); g.beginPath(); g.moveTo(x, padT); g.lineTo(x, H - padB); g.stroke(); g.setLineDash([]);
+  });
+  g.fillStyle = ink;
+  for (var i = 0; i <= 4; i++) { var v = lo + (hi - lo) * i / 4; g.fillText(shortMoney(v), Math.min(W - 50, Math.max(0, X(v) - 18)), H - 6); }
 }
 
 document.getElementById("mode-demo").addEventListener("click", function () { setMode("demo"); });
